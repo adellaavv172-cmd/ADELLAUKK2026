@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>AIoT Monitoring Dashboard | Full Functionality</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { darkMode: 'class' }
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <style>
+        * { transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease, box-shadow 0.3s ease; }
+        body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #e8e4df; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb { background: #c6a43f; border-radius: 10px; }
+        html.dark ::-webkit-scrollbar-track { background: #1e293b; }
+        html.dark ::-webkit-scrollbar-thumb { background: #d4af37; }
+        .card-elegant { transition: all 0.4s cubic-bezier(0.2, 0.9, 0.4, 1.1); }
+        .card-elegant:hover { transform: translateY(-6px); box-shadow: 0 20px 35px -12px rgba(0,0,0,0.15); }
+        .indicator-led { width: 14px; height: 14px; border-radius: 50%; display: inline-block; animation: gentlePulse 2s infinite; box-shadow: 0 0 6px currentColor; }
+        @keyframes gentlePulse { 0%, 100% { opacity: 0.8; transform: scale(1); } 50% { opacity: 1; transform: scale(1.08); } }
+        .btn-elegant { transition: all 0.25s ease; cursor: pointer; }
+        .btn-elegant:active { transform: scale(0.96); }
+        .gradient-gold { background: linear-gradient(135deg, #d4af37 0%, #f5e6a3 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        @keyframes fadeSlideUp { from { opacity: 0; transform: translateY(25px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-elegant { animation: fadeSlideUp 0.5s ease-out forwards; }
+        .glass-elegant { background: rgba(255,255,255,0.7); backdrop-filter: blur(10px); }
+        html.dark .glass-elegant { background: rgba(15,23,42,0.7); }
+        .data-pulse { animation: dataPulse 0.5s ease-out; }
+        @keyframes dataPulse { 0% { box-shadow: 0 0 0 0 rgba(212,175,55,0.5); } 70% { box-shadow: 0 0 0 10px rgba(212,175,55,0); } 100% { box-shadow: 0 0 0 0 rgba(212,175,55,0); } }
+        .live-clock { font-family: 'JetBrains Mono', monospace; letter-spacing: 1px; background: rgba(0,0,0,0.05); padding: 4px 10px; border-radius: 40px; font-size: 0.85rem; font-weight: 500; backdrop-filter: blur(4px); }
+        html.dark .live-clock { background: rgba(255,215,0,0.1); color: #f5e6a3; }
+        .light-badge-terang { background: linear-gradient(135deg, #fef08a, #fde047); color: #854d0e; }
+        .light-badge-gelap { background: linear-gradient(135deg, #475569, #334155); color: #cbd5e1; }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-[#f5f0e8] to-[#e8e2d6] dark:from-[#0f172a] dark:to-[#1e293b] transition-all duration-500 min-h-screen">
+
+    <nav class="sticky top-0 z-50 glass-elegant border-b border-[#d4af37]/30 dark:border-[#d4af37]/20">
+        <div class="container mx-auto px-4 max-w-7xl">
+            <div class="flex justify-between items-center h-16">
+                <div class="flex items-center space-x-3">
+                    <div class="w-9 h-9 bg-gradient-to-br from-[#1e3a5f] to-[#d4af37] rounded-xl flex items-center justify-center shadow-md">
+                        <span class="text-white font-bold text-sm">A</span>
+                    </div>
+                    <span class="font-bold text-xl gradient-gold">AIoT Monitor</span>
+                    <div id="liveClock" class="live-clock ml-2 text-[#1e3a5f] dark:text-[#e2d5a3] font-medium">--:--:--</div>
+                    <span id="mqttStatusBadge" class="px-3 py-1 rounded-full text-xs font-semibold bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400">
+                        <i class="fas fa-circle text-xs mr-1"></i> Menghubungkan...
+                    </span>
+                </div>
+                <div class="hidden md:flex items-center space-x-2">
+                    <button onclick="setActiveTab('dashboard')" id="navDashboard" class="nav-btn px-5 py-2 rounded-full flex items-center space-x-2 bg-[#1e3a5f] text-white shadow-md">
+                        <i class="fas fa-tachometer-alt"></i><span>Dashboard</span>
+                    </button>
+                    <button onclick="setActiveTab('logs')" id="navLogs" class="nav-btn px-5 py-2 rounded-full flex items-center space-x-2 text-[#334155] dark:text-[#cbd5e1]">
+                        <i class="fas fa-history"></i><span>Log Sistem</span>
+                    </button>
+                </div>
+                <div class="flex items-center space-x-3">
+                    <button id="themeToggle" class="p-2.5 rounded-full bg-white/50 dark:bg-[#1e293b]/50 hover:scale-110 border border-[#d4af37]/30 shadow-sm cursor-pointer">
+                        <i id="themeIcon" class="fas fa-moon text-[#1e3a5f] dark:text-[#d4af37] text-lg"></i>
+                    </button>
+                    <button id="mobileMenuBtn" class="md:hidden p-2.5 rounded-full bg-white/50 dark:bg-[#1e293b]/50 border border-[#d4af37]/30">
+                        <i class="fas fa-bars text-[#1e3a5f] dark:text-white"></i>
+                    </button>
+                </div>
+            </div>
+            <div id="mobileMenu" class="hidden md:hidden py-4 border-t border-[#d4af37]/20">
+                <button onclick="setActiveTab('dashboard')" class="w-full px-4 py-3 rounded-xl flex items-center space-x-3 mb-2 bg-[#1e3a5f] text-white">
+                    <i class="fas fa-tachometer-alt"></i><span>Dashboard</span>
+                </button>
+                <button onclick="setActiveTab('logs')" class="w-full px-4 py-3 rounded-xl flex items-center space-x-3 mb-2 text-[#334155] dark:text-[#cbd5e1]">
+                    <i class="fas fa-history"></i><span>Log Sistem</span>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container mx-auto px-4 py-8 max-w-7xl">
+        <!-- DASHBOARD SECTION -->
+        <div id="dashboardSection" class="space-y-7 animate-elegant">
+            <!-- Sensor Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                <div id="cardTemp" class="rounded-2xl bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-sm border border-[#d4af37]/20 p-5 card-elegant shadow-sm">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-sm text-[#5b4b3a] dark:text-[#94a3b8] mb-1 tracking-wide">SUHU RUANGAN</p>
+                            <p id="tempValue" class="text-3xl font-light text-[#1e3a5f] dark:text-white">--<span class="text-lg">°C</span></p>
+                        </div>
+                        <div class="p-3 rounded-xl bg-gradient-to-br from-[#1e3a5f] to-[#2c4a6e] shadow-md">
+                            <i class="fas fa-thermometer-half text-[#d4af37] text-lg"></i>
+                        </div>
+                    </div>
+                </div>
+                <div id="cardHumid" class="rounded-2xl bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-sm border border-[#d4af37]/20 p-5 card-elegant shadow-sm">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-sm text-[#5b4b3a] dark:text-[#94a3b8] mb-1 tracking-wide">KELEMBABAN</p>
+                            <p id="humidityValue" class="text-3xl font-light text-[#1e3a5f] dark:text-white">--<span class="text-lg">%</span></p>
+                        </div>
+                        <div class="p-3 rounded-xl bg-gradient-to-br from-[#1e3a5f] to-[#2c4a6e] shadow-md">
+                            <i class="fas fa-tint text-[#d4af37] text-lg"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="rounded-2xl bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-sm border border-[#d4af37]/20 p-5 card-elegant shadow-sm">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-sm text-[#5b4b3a] dark:text-[#94a3b8] mb-1 tracking-wide">STATUS ESP32</p>
+                            <p id="espStatus" class="text-2xl font-semibold text-gray-400">MENUNGGU</p>
+                        </div>
+                        <div class="p-3 rounded-xl bg-gradient-to-br from-[#1e3a5f] to-[#2c4a6e] shadow-md">
+                            <i class="fas fa-microchip text-[#d4af37] text-lg"></i>
+                        </div>
+                    </div>
+                </div>
+                <div id="cardLight" class="rounded-2xl bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-sm border border-[#d4af37]/20 p-5 card-elegant shadow-sm">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-sm text-[#5b4b3a] dark:text-[#94a3b8] mb-1 tracking-wide">INTENSITAS CAHAYA</p>
+                            <p id="lightValue" class="text-3xl font-semibold text-[#1e3a5f] dark:text-white">--</p>
+                            <p id="lightRaw" class="text-xs text-[#94a3b8] mt-1">Nilai sensor: --</p>
+                        </div>
+                        <div class="p-3 rounded-xl bg-gradient-to-br from-[#1e3a5f] to-[#2c4a6e] shadow-md">
+                            <i class="fas fa-sun text-[#d4af37] text-lg"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- LED Indikator Otomatis (Sesuai Lingkungan) -->
+            <div class="rounded-2xl bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-sm border border-[#d4af37]/20 p-6 shadow-sm">
+                <div class="flex items-center space-x-3 mb-5">
+                    <div class="p-2 rounded-xl bg-gradient-to-br from-[#1e3a5f] to-[#d4af37] shadow-sm">
+                        <i class="fas fa-lightbulb text-white"></i>
+                    </div>
+                    <h3 class="text-lg font-semibold tracking-wide text-[#1e3a5f] dark:text-white">LED Indikator <span class="text-[#d4af37]">Otomatis (Sesuai Lingkungan)</span></h3>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div class="bg-[#f8f5f0] dark:bg-[#0f172a]/60 rounded-xl p-4 border border-[#d4af37]/10">
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center space-x-2">
+                                <i class="fas fa-thermometer-half text-[#d4af37]"></i>
+                                <span class="font-medium text-[#1e3a5f] dark:text-gray-200">Indikator Suhu</span>
+                            </div>
+                            <div id="tempLedIndicator" class="indicator-led" style="background-color: #94a3b8;"></div>
+                        </div>
+                        <p id="tempStatusText" class="text-sm text-[#5b4b3a] dark:text-gray-400">Menunggu data ESP32...</p>
+                    </div>
+                    <div class="bg-[#f8f5f0] dark:bg-[#0f172a]/60 rounded-xl p-4 border border-[#d4af37]/10">
+                        <div class="flex items-center justify-between mb-3">
+                            <div class="flex items-center space-x-2">
+                                <i class="fas fa-moon text-[#d4af37]"></i>
+                                <span class="font-medium text-[#1e3a5f] dark:text-gray-200">Indikator Cahaya</span>
+                            </div>
+                            <div id="lightLedIndicator" class="indicator-led" style="background-color: #94a3b8;"></div>
+                        </div>
+                        <p id="lightStatusText" class="text-sm text-[#5b4b3a] dark:text-gray-400">Menunggu data ESP32...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- LED Control Panel Manual -->
+            <div class="rounded-2xl bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-sm border border-[#d4af37]/20 p-6 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+                    <div class="flex items-center space-x-3">
+                        <div class="p-2 rounded-xl bg-gradient-to-br from-[#d4af37] to-[#f5e6a3] shadow-sm">
+                            <i class="fas fa-hand-pointer text-[#1e3a5f]"></i>
+                        </div>
+                        <h3 class="text-lg font-semibold tracking-wide text-[#1e3a5f] dark:text-white">Kontrol LED <span class="text-[#d4af37]">Manual</span></h3>
+                    </div>
+                    <div class="flex gap-3">
+                        <button onclick="allLEDsOn()" class="btn-elegant px-5 py-2 rounded-xl bg-emerald-600/80 hover:bg-emerald-700 text-white shadow-md flex items-center gap-2 text-sm font-semibold">
+                            <i class="fas fa-lightbulb"></i> Hidup Semua
+                        </button>
+                        <button onclick="allLEDsOff()" class="btn-elegant px-5 py-2 rounded-xl bg-rose-600/80 hover:bg-rose-700 text-white shadow-md flex items-center gap-2 text-sm font-semibold">
+                            <i class="fas fa-power-off"></i> Mati Semua
+                        </button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <button onclick="toggleLED(1)" id="led1Btn" class="btn-elegant p-4 rounded-xl bg-[#f8f5f0] dark:bg-[#0f172a] border border-[#d4af37]/20">
+                        <i id="led1Icon" class="fas fa-lightbulb text-3xl mx-auto text-gray-400 dark:text-gray-600"></i>
+                        <p class="text-sm font-medium mt-2 text-center text-[#1e3a5f] dark:text-gray-300">LED 1</p>
+                        <p id="led1State" class="text-xs text-center text-gray-400 mt-1">OFF</p>
+                    </button>
+                    <button onclick="toggleLED(2)" id="led2Btn" class="btn-elegant p-4 rounded-xl bg-[#f8f5f0] dark:bg-[#0f172a] border border-[#d4af37]/20">
+                        <i id="led2Icon" class="fas fa-lightbulb text-3xl mx-auto text-gray-400 dark:text-gray-600"></i>
+                        <p class="text-sm font-medium mt-2 text-center text-[#1e3a5f] dark:text-gray-300">LED 2</p>
+                        <p id="led2State" class="text-xs text-center text-gray-400 mt-1">OFF</p>
+                    </button>
+                    <button onclick="toggleLED(3)" id="led3Btn" class="btn-elegant p-4 rounded-xl bg-[#f8f5f0] dark:bg-[#0f172a] border border-[#d4af37]/20">
+                        <i id="led3Icon" class="fas fa-lightbulb text-3xl mx-auto text-gray-400 dark:text-gray-600"></i>
+                        <p class="text-sm font-medium mt-2 text-center text-[#1e3a5f] dark:text-gray-300">LED 3</p>
+                        <p id="led3State" class="text-xs text-center text-gray-400 mt-1">OFF</p>
+                    </button>
+                    <button onclick="toggleLED(4)" id="led4Btn" class="btn-elegant p-4 rounded-xl bg-[#f8f5f0] dark:bg-[#0f172a] border border-[#d4af37]/20">
+                        <i id="led4Icon" class="fas fa-lightbulb text-3xl mx-auto text-gray-400 dark:text-gray-600"></i>
+                        <p class="text-sm font-medium mt-2 text-center text-[#1e3a5f] dark:text-gray-300">LED 4</p>
+                        <p id="led4State" class="text-xs text-center text-gray-400 mt-1">OFF</p>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Charts -->
+            <div class="space-y-4">
+                <div class="flex items-center space-x-3">
+                    <div class="p-2 rounded-xl bg-gradient-to-br from-[#1e3a5f] to-[#d4af37] shadow-sm">
+                        <i class="fas fa-chart-line text-white"></i>
+                    </div>
+                    <h2 class="text-xl font-semibold tracking-wide text-[#1e3a5f] dark:text-white">Grafik Sensor <span class="text-[#d4af37]">Real-time</span></h2>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="rounded-2xl bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-sm border border-[#d4af37]/20 p-5 shadow-sm">
+                        <h3 class="font-medium text-[#1e3a5f] dark:text-white mb-4">Grafik Suhu (°C)</h3>
+                        <canvas id="tempChart" height="250"></canvas>
+                    </div>
+                    <div class="rounded-2xl bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-sm border border-[#d4af37]/20 p-5 shadow-sm">
+                        <h3 class="font-medium text-[#1e3a5f] dark:text-white mb-4">Grafik Kelembaban (%)</h3>
+                        <canvas id="humidityChart" height="250"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Riwayat Data -->
+            <div class="rounded-2xl bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-sm border border-[#d4af37]/20 p-6 shadow-sm">
+                <div class="flex flex-col md:flex-row md:items-center justify-between mb-6 gap-4">
+                    <h2 class="text-xl font-semibold tracking-wide text-[#1e3a5f] dark:text-white">Riwayat Data</h2>
+                    <div class="flex gap-3">
+                        <input type="text" id="searchInput" placeholder="Cari..." class="px-4 py-2 rounded-xl border border-[#d4af37]/30 bg-white/50 dark:bg-[#0f172a]/50">
+                        <select id="statusFilter" class="px-4 py-2 rounded-xl border border-[#d4af37]/30 bg-white/50 dark:bg-[#0f172a]/50">
+                            <option value="all">Semua</option>
+                            <option value="online">Online</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full">
+                        <thead>
+                            <tr class="border-b border-[#d4af37]/20">
+                                <th class="text-left py-3 text-sm text-[#5b4b3a] dark:text-[#94a3b8]">Waktu</th>
+                                <th class="text-left py-3 text-sm text-[#5b4b3a] dark:text-[#94a3b8]">Suhu</th>
+                                <th class="text-left py-3 text-sm text-[#5b4b3a] dark:text-[#94a3b8]">Kelembaban</th>
+                                <th class="text-left py-3 text-sm text-[#5b4b3a] dark:text-[#94a3b8]">Cahaya</th>
+                                <th class="text-left py-3 text-sm text-[#5b4b3a] dark:text-[#94a3b8]">Nilai Sensor</th>
+                                <th class="text-left py-3 text-sm text-[#5b4b3a] dark:text-[#94a3b8]">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historyTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- LOGS SECTION -->
+        <div id="logsSection" class="hidden animate-elegant">
+            <div class="rounded-2xl bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-sm border border-[#d4af37]/20 p-6 shadow-sm">
+                <div class="flex items-center justify-between mb-6">
+                    <h2 class="text-xl font-semibold text-[#1e3a5f] dark:text-white">Log Sistem & MQTT</h2>
+                    <button onclick="systemLogs=[];renderSystemLogs();addLog('Log dibersihkan')" class="px-4 py-2 text-sm rounded-xl border border-[#d4af37]/30 text-[#d4af37] hover:bg-[#d4af37]/10">Bersihkan</button>
+                </div>
+                <div class="space-y-2 max-h-[60vh] overflow-y-auto" id="systemLogs"></div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+    // ==================== KONFIGURASI MQTT ====================
+    const mqttConfig = {
+        host: '9973998548ab4e87b830b575942e21de.s1.eu.hivemq.cloud:8884/mqtt',
+        username: 'ADELLANURULQOTIMAH',
+        password: '02_adellaUKK2026',
+        topicSensor: 'iot/suhu',
+        topicHumidity: 'iot/kelembaban',
+        topicLDR: 'iot/ldr',
+    };
+
+    let mqttClient = null;
+    let isConnected = false;
+    let ledStates = {1: false, 2: false, 3: false, 4: false};
+    let historyData = [];
+    let systemLogs = [];
+    let charts = {};
+    let currentTab = 'dashboard';
+    let lastDataTime = Date.now();
+
+    // Data terbaru
+    let latestTemp = null;
+    let latestHum = null;
+    let latestLightStatus = "GELAP";     // TERANG atau GELAP
+    let latestLightRaw = null;            // Nilai mentah dari sensor (ADC)
+
+    // Ambang batas untuk menentukan terang/gelap (default 500, bisa disesuaikan)
+    const LIGHT_THRESHOLD = 500;
+
+    // Fungsi konversi nilai sensor ke status TERANG/GELAP
+    function convertLightValueToStatus(value) {
+        if (value === null) return "GELAP";
+        if (typeof value === 'string') {
+            let upperVal = value.toUpperCase();
+            if (upperVal === "TERANG") return "TERANG";
+            if (upperVal === "GELAP") return "GELAP";
+            // Coba parse sebagai angka
+            let num = parseInt(value);
+            if (!isNaN(num)) {
+                return num > LIGHT_THRESHOLD ? "TERANG" : "GELAP";
+            }
+            return "GELAP";
+        }
+        if (typeof value === 'number') {
+            return value > LIGHT_THRESHOLD ? "TERANG" : "GELAP";
+        }
+        return "GELAP";
+    }
+
+    // Live Clock
+    function updateLiveClock() {
+        const clockDiv = document.getElementById('liveClock');
+        if (!clockDiv) return;
+        const now = new Date();
+        clockDiv.innerHTML = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+    }
+    setInterval(updateLiveClock, 1000);
+    updateLiveClock();
+
+    function addLog(msg) {
+        systemLogs.unshift({ id: Date.now(), timestamp: new Date().toLocaleTimeString('id-ID'), message: msg });
+        if (systemLogs.length > 50) systemLogs.pop();
+        if (currentTab === 'logs') renderSystemLogs();
+        console.log(msg);
+    }
+
+    function renderSystemLogs() {
+        const container = document.getElementById('systemLogs');
+        if (container) {
+            container.innerHTML = systemLogs.map(log => `
+                <div class="p-3 rounded-xl bg-[#f8f5f0] dark:bg-[#0f172a]/60 border border-[#d4af37]/10">
+                    <span class="text-xs text-[#d4af37] font-mono">${log.timestamp}</span>
+                    <p class="text-sm text-[#5b4b3a] dark:text-gray-300 mt-0.5 font-mono">${log.message}</p>
+                </div>
+            `).join('');
+        }
+    }
+
+    function setMQTTBadge(status) {
+        const badge = document.getElementById('mqttStatusBadge');
+        const map = {
+            connecting:   ['bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600', 'fa-circle-notch fa-spin', 'Menghubungkan...'],
+            connected:    ['bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600', 'fa-circle', 'MQTT Terhubung'],
+            disconnected: ['bg-gray-100 dark:bg-gray-800 text-gray-500', 'fa-circle', 'Terputus'],
+            error:        ['bg-red-100 dark:bg-red-900/30 text-red-500', 'fa-exclamation-circle', 'Error MQTT'],
+        };
+        const [cls, icon, label] = map[status] || map.disconnected;
+        badge.className = `px-3 py-1 rounded-full text-xs font-semibold ${cls}`;
+        badge.innerHTML = `<i class="fas ${icon} text-xs mr-1"></i>${label}`;
+    }
+
+    // Update indikator suhu (LED warna)
+    function updateTempIndicator(temp) {
+        const indicator = document.getElementById('tempLedIndicator');
+        const statusText = document.getElementById('tempStatusText');
+        if (temp >= 20 && temp <= 25) {
+            indicator.style.backgroundColor = '#10b981';
+            statusText.innerHTML = `🟢 Normal • 20-25°C (${temp}°C) — Kondisi Nyaman`;
+        } else if (temp > 25 && temp <= 30) {
+            indicator.style.backgroundColor = '#d4af37';
+            statusText.innerHTML = `🟡 Hangat • 25-30°C (${temp}°C) — Perlu Ventilasi`;
+        } else if (temp > 30) {
+            indicator.style.backgroundColor = '#ef4444';
+            statusText.innerHTML = `🔴 Panas! >30°C (${temp}°C) — Nyalakan Kipas/AC`;
+        } else if (temp < 20 && temp > 0) {
+            indicator.style.backgroundColor = '#3b82f6';
+            statusText.innerHTML = `🔵 Dingin • <20°C (${temp}°C) — Gunakan Jaket`;
+        } else {
+            indicator.style.backgroundColor = '#94a3b8';
+            statusText.innerHTML = `⚪ Menunggu data suhu...`;
+        }
+    }
+    
+    // Update indikator cahaya (LED menyala saat gelap)
+    function updateLightIndicator(lightStatus, rawValue) {
+        const indicator = document.getElementById('lightLedIndicator');
+        const statusText = document.getElementById('lightStatusText');
+        
+        if (lightStatus === "TERANG") {
+            indicator.style.backgroundColor = '#10b981';
+            statusText.innerHTML = `☀️ LINGKUNGAN TERANG • Sensor: ${rawValue !== null ? rawValue : '--'} — LED Mati (Irit Daya)`;
+        } else {
+            indicator.style.backgroundColor = '#d4af37';
+            statusText.innerHTML = `🌙 LINGKUNGAN GELAP • Sensor: ${rawValue !== null ? rawValue : '--'} — LED Menyala (Penerangan Otomatis)`;
+        }
+    }
+    
+    // Update seluruh UI
+    function updateAllDisplay() {
+        // Update suhu
+        if (latestTemp !== null && !isNaN(latestTemp)) {
+            document.getElementById('tempValue').innerHTML = `${latestTemp.toFixed(1)}<span class="text-lg">°C</span>`;
+            updateTempIndicator(latestTemp);
+        }
+        
+        // Update kelembaban
+        if (latestHum !== null && !isNaN(latestHum)) {
+            document.getElementById('humidityValue').innerHTML = `${latestHum}<span class="text-lg">%</span>`;
+        }
+        
+        // Update cahaya
+        const lightDisplay = latestLightStatus === "TERANG" ? "🌞 TERANG" : "🌙 GELAP";
+        document.getElementById('lightValue').innerHTML = lightDisplay;
+        document.getElementById('lightRaw').innerHTML = `Nilai sensor: ${latestLightRaw !== null ? latestLightRaw : '--'}`;
+        updateLightIndicator(latestLightStatus, latestLightRaw);
+        
+        // Update status ESP
+        const isOnline = (Date.now() - lastDataTime) < 30000;
+        const espEl = document.getElementById('espStatus');
+        if (isOnline && (latestTemp !== null || latestHum !== null)) {
+            espEl.innerHTML = 'ONLINE ✅';
+            espEl.className = 'text-2xl font-semibold text-emerald-600 dark:text-emerald-400';
+        } else {
+            espEl.innerHTML = 'OFFLINE ❌';
+            espEl.className = 'text-2xl font-semibold text-red-600 dark:text-red-400';
+        }
+        
+        // Animasi pulse
+        document.getElementById('cardTemp')?.classList.add('data-pulse');
+        document.getElementById('cardHumid')?.classList.add('data-pulse');
+        document.getElementById('cardLight')?.classList.add('data-pulse');
+        setTimeout(() => {
+            document.getElementById('cardTemp')?.classList.remove('data-pulse');
+            document.getElementById('cardHumid')?.classList.remove('data-pulse');
+            document.getElementById('cardLight')?.classList.remove('data-pulse');
+        }, 500);
+    }
+    
+    // Tambah ke riwayat dan update chart
+    function addToHistoryAndChart() {
+        if (latestTemp === null || latestHum === null) return;
+        
+        const lightDisplay = latestLightStatus === "TERANG" ? "Terang" : "Gelap";
+        historyData.unshift({
+            id: Date.now(),
+            timestamp: new Date().toLocaleString('id-ID'),
+            temperature: latestTemp,
+            humidity: latestHum,
+            light: lightDisplay,
+            lightRaw: latestLightRaw !== null ? latestLightRaw : '--',
+            status: 'online'
+        });
+        if (historyData.length > 20) historyData.pop();
+        renderHistoryTable();
+        
+        // Update chart
+        if (charts.temp && charts.humidity) {
+            const nowLabel = new Date().toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+            charts.temp.data.labels.push(nowLabel);
+            charts.temp.data.labels.shift();
+            charts.temp.data.datasets[0].data.push(latestTemp);
+            charts.temp.data.datasets[0].data.shift();
+            charts.temp.update();
+            
+            charts.humidity.data.labels.push(nowLabel);
+            charts.humidity.data.labels.shift();
+            charts.humidity.data.datasets[0].data.push(latestHum);
+            charts.humidity.data.datasets[0].data.shift();
+            charts.humidity.update();
+        }
+    }
+    
+    function renderHistoryTable() {
+        const search = document.getElementById('searchInput')?.value.toLowerCase() || '';
+        const filter = document.getElementById('statusFilter')?.value || 'all';
+        const filtered = historyData.filter(d =>
+            (filter === 'all' || d.status === filter) &&
+            (d.temperature.toString().includes(search) || 
+             d.humidity.toString().includes(search) || 
+             d.light.toLowerCase().includes(search))
+        );
+        const tbody = document.getElementById('historyTableBody');
+        if (tbody) {
+            tbody.innerHTML = filtered.map(d => `
+                <tr class="border-b border-[#d4af37]/10 hover:bg-[#f8f5f0] dark:hover:bg-[#0f172a]/40">
+                    <td class="py-2 text-sm text-[#5b4b3a] dark:text-gray-400">${d.timestamp}</td>
+                    <td class="py-2 text-sm text-[#1e3a5f] dark:text-white">${d.temperature}°C</td>
+                    <td class="py-2 text-sm text-[#1e3a5f] dark:text-white">${d.humidity}%</td>
+                    <td class="py-2 text-sm">
+                        <span class="px-2 py-1 rounded-full text-xs ${d.light === 'Terang' ? 'bg-yellow-100 text-yellow-800' : 'bg-slate-700 text-slate-200'}">
+                            ${d.light === 'Terang' ? '☀️ ' : '🌙 '}${d.light}
+                        </span>
+                    </td>
+                    <td class="py-2 text-xs text-[#64748b] dark:text-[#94a3b8]">${d.lightRaw}</td>
+                    <td class="py-2"><span class="px-2 py-1 rounded-full text-xs bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600">ONLINE</span></td>
+                </tr>
+            `).join('');
+        }
+    }
+    
+    // LED Control
+    function publishLED(ledNum, state) {
+        if (!isConnected || !mqttClient) {
+            addLog(`⚠️ MQTT tidak terhubung! Perintah LED ${ledNum} tidak dikirim.`);
+            return;
+        }
+        const topic = `iot/relay${ledNum}/set`;
+        const payload = state ? "ON" : "OFF";
+        mqttClient.publish(topic, payload, { qos: 1 }, (err) => {
+            if (err) addLog(`❌ Gagal publish LED: ${err.message}`);
+            else addLog(`💡 Publish → ${topic}: ${payload}`);
+        });
+    }
+    
+    function toggleLED(num) {
+        ledStates[num] = !ledStates[num];
+        updateLED_UI(num, ledStates[num]);
+        publishLED(num, ledStates[num]);
+        addLog(`💡 LED ${num} ${ledStates[num] ? 'DINYALAKAN' : 'DIMATIKAN'} (Manual)`);
+    }
+    
+    function allLEDsOn() {
+        for (let i = 1; i <= 4; i++) {
+            if (!ledStates[i]) { ledStates[i] = true; updateLED_UI(i, true); publishLED(i, true); }
+        }
+        addLog(`✨ Semua LED DINYALAKAN`);
+    }
+    
+    function allLEDsOff() {
+        for (let i = 1; i <= 4; i++) {
+            if (ledStates[i]) { ledStates[i] = false; updateLED_UI(i, false); publishLED(i, false); }
+        }
+        addLog(`🌙 Semua LED DIMATIKAN`);
+    }
+    
+    function updateLED_UI(num, isOn) {
+        const icon = document.getElementById(`led${num}Icon`);
+        const stateLabel = document.getElementById(`led${num}State`);
+        if (isOn) {
+            icon.className = 'fas fa-lightbulb text-3xl mx-auto text-[#d4af37]';
+            icon.style.textShadow = '0 0 10px #d4af37';
+            stateLabel.textContent = 'ON';
+            stateLabel.className = 'text-xs text-center text-[#d4af37] mt-1 font-semibold';
+        } else {
+            icon.className = 'fas fa-lightbulb text-3xl mx-auto text-gray-400 dark:text-gray-600';
+            icon.style.textShadow = 'none';
+            stateLabel.textContent = 'OFF';
+            stateLabel.className = 'text-xs text-center text-gray-400 mt-1';
+        }
+    }
+    
+    // Inisialisasi Chart
+    function initCharts() {
+        const labels = Array(20).fill('--');
+        charts.temp = new Chart(document.getElementById('tempChart'), {
+            type: 'line',
+            data: { labels: labels, datasets: [{ label: 'Suhu (°C)', data: Array(20).fill(null), borderColor: '#d4af37', backgroundColor: 'rgba(212,175,55,0.08)', tension: 0.4, fill: true, pointRadius: 4, pointBackgroundColor: '#d4af37' }] },
+            options: { responsive: true, maintainAspectRatio: true, plugins: { legend: { display: false } }, scales: { y: { min: 0, max: 50 } } }
+        });
+        charts.humidity = new Chart(document.getElementById('humidityChart'), {
+            type: 'line',
+            data: { labels: labels, datasets: [{ label: 'Kelembaban (%)', data: Array(20).fill(null), borderColor: '#1e3a5f', backgroundColor: 'rgba(30,58,95,0.08)', tension: 0.4, fill: true, pointRadius: 4, pointBackgroundColor: '#1e3a5f' }] },
+            options: { responsive: true, maintainAspectRatio: true, plugins: { legend: { display: false } }, scales: { y: { min: 0, max: 100 } } }
+        });
+    }
+    
+    // Koneksi MQTT
+    function connectMQTT() {
+        const url = `wss://${mqttConfig.host}`;
+        addLog(`Menghubungkan ke HiveMQ Cloud...`);
+        setMQTTBadge('connecting');
+        
+        const options = {
+            clientId: 'aiot-dash-' + Math.random().toString(16).slice(3, 8),
+            clean: true,
+            reconnectPeriod: 5000,
+            connectTimeout: 10000,
+            username: mqttConfig.username,
+            password: mqttConfig.password,
+        };
+        
+        if (mqttClient) { try { mqttClient.end(true); } catch(e) {} }
+        
+        mqttClient = mqtt.connect(url, options);
+        
+        mqttClient.on('connect', () => {
+            isConnected = true;
+            setMQTTBadge('connected');
+            addLog(`✅ Terhubung ke broker MQTT`);
+            mqttClient.subscribe(mqttConfig.topicSensor, { qos: 1 });
+            mqttClient.subscribe(mqttConfig.topicHumidity, { qos: 1 });
+            mqttClient.subscribe(mqttConfig.topicLDR, { qos: 1 });
+            addLog(`📡 Subscribe: ${mqttConfig.topicSensor}, ${mqttConfig.topicHumidity}, ${mqttConfig.topicLDR}`);
+        });
+        
+        mqttClient.on('message', (topic, message) => {
+            const raw = message.toString().trim();
+            addLog(`📨 [${topic}]: ${raw}`);
+            
+            let needUpdate = false;
+            
+            if (topic === mqttConfig.topicSensor) {
+                let val = parseFloat(raw);
+                if (!isNaN(val)) {
+                    latestTemp = val;
+                    needUpdate = true;
+                    lastDataTime = Date.now();
+                    addLog(`🌡️ Suhu diperbarui: ${latestTemp}°C`);
+                }
+            }
+            else if (topic === mqttConfig.topicHumidity) {
+                let val = parseFloat(raw);
+                if (!isNaN(val)) {
+                    latestHum = val;
+                    needUpdate = true;
+                    lastDataTime = Date.now();
+                    addLog(`💧 Kelembaban diperbarui: ${latestHum}%`);
+                }
+            }
+            else if (topic === mqttConfig.topicLDR) {
+                // Simpan nilai mentah
+                latestLightRaw = raw;
+                
+                // Konversi ke status TERANG/GELAP
+                let numericVal = parseInt(raw);
+                if (!isNaN(numericVal)) {
+                    // Jika angka, langsung bandingkan
+                    latestLightStatus = numericVal > LIGHT_THRESHOLD ? "TERANG" : "GELAP";
+                    addLog(`☀️ Sensor Cahaya: ${numericVal} → ${latestLightStatus}`);
+                } else {
+                    // Jika string, cek langsung
+                    let upperRaw = raw.toUpperCase();
+                    if (upperRaw === "TERANG" || upperRaw === "GELAP") {
+                        latestLightStatus = upperRaw;
+                    } else {
+                        latestLightStatus = "GELAP";
+                    }
+                    addLog(`☀️ Status Cahaya: ${latestLightStatus} (raw: ${raw})`);
+                }
+                needUpdate = true;
+                lastDataTime = Date.now();
+            }
+            
+            if (needUpdate) {
+                updateAllDisplay();
+                addToHistoryAndChart();
+            }
+        });
+        
+        mqttClient.on('error', (err) => { addLog(`❌ Error MQTT: ${err.message}`); setMQTTBadge('error'); });
+        mqttClient.on('close', () => { isConnected = false; setMQTTBadge('disconnected'); addLog('🔌 Koneksi MQTT terputus'); updateAllDisplay(); });
+        mqttClient.on('reconnect', () => { addLog('🔄 Mencoba reconnect MQTT...'); setMQTTBadge('connecting'); });
+    }
+    
+    // Tab Navigation
+    function setActiveTab(tab) {
+        currentTab = tab;
+        ['dashboard', 'logs'].forEach(t => {
+            document.getElementById(`${t}Section`).classList.add('hidden');
+            const nav = document.getElementById(`nav${t.charAt(0).toUpperCase()+t.slice(1)}`);
+            if (nav) nav.className = 'nav-btn px-5 py-2 rounded-full flex items-center space-x-2 transition-all duration-300 text-[#334155] dark:text-[#cbd5e1] hover:bg-[#1e3a5f]/10';
+        });
+        document.getElementById(`${tab}Section`).classList.remove('hidden');
+        const activeNav = document.getElementById(`nav${tab.charAt(0).toUpperCase()+tab.slice(1)}`);
+        if (activeNav) activeNav.className = 'nav-btn px-5 py-2 rounded-full flex items-center space-x-2 transition-all duration-300 bg-[#1e3a5f] text-white shadow-md';
+        if (tab === 'logs') renderSystemLogs();
+        document.getElementById('mobileMenu').classList.add('hidden');
+    }
+    
+    // Theme
+    function initTheme() { if (localStorage.getItem('theme') === 'dark') { document.documentElement.classList.add('dark'); document.getElementById('themeIcon').className = 'fas fa-sun text-[#d4af37] text-lg'; } }
+    function toggleTheme() { const html = document.documentElement; const icon = document.getElementById('themeIcon'); if (html.classList.contains('dark')) { html.classList.remove('dark'); localStorage.setItem('theme', 'light'); icon.className = 'fas fa-moon text-[#1e3a5f] text-lg'; } else { html.classList.add('dark'); localStorage.setItem('theme', 'dark'); icon.className = 'fas fa-sun text-[#d4af37] text-lg'; } }
+    
+    // Auto update status ESP setiap 5 detik
+    setInterval(() => {
+        if (isConnected) updateAllDisplay();
+    }, 5000);
+    
+    // DOM Ready
+    document.addEventListener('DOMContentLoaded', () => {
+        document.getElementById('themeToggle').addEventListener('click', toggleTheme);
+        document.getElementById('mobileMenuBtn').addEventListener('click', () => document.getElementById('mobileMenu').classList.toggle('hidden'));
+        document.getElementById('searchInput').addEventListener('input', renderHistoryTable);
+        document.getElementById('statusFilter').addEventListener('change', renderHistoryTable);
+        initTheme();
+        initCharts();
+        addLog('🚀 AIoT Dashboard Full Version Dimulai');
+        addLog('💡 Sensor cahaya akan menentukan TERANG/GELAP berdasarkan nilai dari ESP32');
+        addLog(`📊 Ambang batas cahaya: ${LIGHT_THRESHOLD} (nilai > ${LIGHT_THRESHOLD} = TERANG, ≤ ${LIGHT_THRESHOLD} = GELAP)`);
+        connectMQTT();
+    });
+    </script>
+</body>
+</html>
